@@ -205,6 +205,20 @@ A run keeps its state in `.swarm/runs/<run>/` inside your repository (kept
 out of git through `.git/info/exclude`): `run.json`, the plan, every lane's
 task and brief, the sessions' reports and logs, and the worktrees.
 
+## Privacy
+
+swarm collects, stores and sends no data of its own. It has no server, no
+telemetry and no MCP servers. Everything it does happens on your computer:
+it tells Claude Code to run `git` and `claude` commands in your repository,
+and it keeps a run's plan, briefs, reports and logs in `.swarm/` inside that
+repository, where you can read or delete them. The sessions it starts are
+ordinary Claude Code sessions: what they send to Anthropic is covered by
+Anthropic's own terms and privacy policy, as for any Claude Code session.
+
+## Support
+
+Questions and bug reports: [GitHub issues](https://github.com/Door3172/swarm/issues).
+
 ## Name
 
 The name comes from the "swarm" on xQc's streams. This project is not

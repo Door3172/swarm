@@ -8,6 +8,9 @@
   },
   "homepage": "https://github.com/Door3172/swarm",
   "repository": "https://github.com/Door3172/swarm",
+  "documentationUrl": "https://github.com/Door3172/swarm#readme",
+  "supportUrl": "https://github.com/Door3172/swarm/issues",
+  "privacyPolicyUrl": "https://github.com/Door3172/swarm#privacy",
   "license": "MIT",
   "keywords": ["multi-agent", "parallel", "subagents", "worktree", "orchestration", "swarm"]
 }
