@@ -1,7 +1,7 @@
 ---
 name: swarm
-description: Split one big job across several parallel Claude Code sessions, each in its own git worktree and branch, where every session speeds itself up with its own subagents; then verify and merge the results. Works in the terminal CLI and in Claude Desktop. Session and subagent counts are configurable so the cost fits the budget. Runs only when the user types /swarm.
-argument-hint: "[--preset lurk|chat|swarm] [--sessions N] [--subagents M] [--budget USD] [--engine auto|desktop|cli] [--yes] [--dry-run] <task>  |  status | stop | launch | merge | clean | list | doctor [run]"
+description: Split a big job across parallel sessions, each with its own subagents, then merge the results.
+argument-hint: "<task>"
 disable-model-invocation: true
 ---
 
@@ -67,9 +67,9 @@ job to swarm, and show the current settings (step 1).
 
 Settings are merged in this order, later wins:
 
-1. Built-in defaults: the `chat` preset, `engine: auto`,
-   `permission_mode: acceptEdits`, `confirm: true`, `max_sessions: 8`,
-   `max_subagents: 8`.
+1. Built-in defaults: `sessions: auto`, `subagents: auto`, `engine: auto`,
+   `budget_usd: 5` (cli), `permission_mode: acceptEdits`, `confirm: true`,
+   `max_sessions: 8`, `max_subagents: 8`.
 2. `~/.claude/swarm.json` (the user's own defaults), if it exists.
 3. `.claude/swarm.json` in the repository, if it exists.
 4. `--preset` from the arguments.
@@ -79,13 +79,15 @@ Read the files with the Read tool; a missing file is not an error. A
 `preset` key in a file expands first and the file's other keys override it.
 Full reference: [config](${CLAUDE_SKILL_DIR}/references/config.md).
 
+Presets are optional shortcuts; without one, the counts are `auto`:
+
 | Preset | sessions | subagents per session | budget per session (cli) | drone model |
 |---|---|---|---|---|
 | `lurk` | 2 | 1 | $2 | `sonnet` |
-| `chat` (default) | 3 | 2 | $5 | same as session |
+| `chat` | 3 | 2 | $5 | same as session |
 | `swarm` | 6 | 4 | $15 | same as session |
 
-Flags: `--sessions N`, `--subagents M` (0 = no drones), `--budget USD` (per
+Flags: `--sessions N|auto`, `--subagents M|auto` (0 = no drones), `--budget USD` (per
 session, cli engine only; `none` removes the cap), `--model X` (session
 model), `--subagent-model Y`, `--effort E`, `--permission-mode P`,
 `--engine auto|desktop|cli`, `--yes` (skip the launch confirmation),
@@ -93,7 +95,8 @@ model), `--subagent-model Y`, `--effort E`, `--permission-mode P`,
 
 Clamp `sessions` to `max_sessions` and `subagents` to `max_subagents`, and
 tell the user when you clamped. Never raise a budget or a count the user did
-not ask for. Resolve `auto` to an engine now.
+not ask for. Resolve the engine's `auto` now; `auto` counts are decided in
+step 3, once you know how the job splits.
 
 ## 2. Preflight
 
@@ -126,9 +129,17 @@ the task touches, how it is built and tested. Then split the task into
 - **Sized for drones**: a lane should hold enough work for its session to
   split it across its subagents.
 
-Use fewer sessions than configured when the job does not split that far, and
-say why. Never pad a lane to fill a slot. If the job cannot be split at all,
-tell the user that /swarm is the wrong tool for it and stop.
+**Auto counts.** When `sessions` is `auto`, use one session per lane, as
+many lanes as the job really splits into, up to `max_sessions`. When
+`subagents` is `auto`, use the number of independent slices in the biggest
+lane, up to `max_subagents` (0 when no lane is worth splitting). Pick the
+fewest sessions and drones that do the job well: more costs more, and a
+small job gets 1-2 sessions, not 8. Say in one line why you chose the counts.
+
+With fixed counts, use fewer sessions than configured when the job does not
+split that far, and say why. Never pad a lane to fill a slot. If the job
+cannot be split at all, tell the user that /swarm is the wrong tool for it
+and stop.
 
 Create the run, then write the plan into it:
 

@@ -58,8 +58,8 @@ Restart Claude Code. A plugin's command is namespaced, so it shows up as
 `cli` everywhere else; `--engine` overrides it.
 
 **Desktop has no spending cap.** Only the number of sessions and drones
-limits a run, and the usage counts against your plan. Start with
-`--preset lurk`.
+limits a run, and the usage counts against your plan. For small runs,
+lower `max_sessions` / `max_subagents` or use `--preset lurk`.
 
 ## Requirements
 
@@ -71,8 +71,15 @@ limits a run, and the usage counts against your plan. Start with
 
 ## Use
 
+Usually all you type is the task; everything else is `auto`:
+
 ```
 /swarm:swarm add dark mode to the settings page, the profile page and the emails
+```
+
+Flags are there when you want them:
+
+```
 /swarm:swarm --preset lurk migrate the tests from jest to vitest
 /swarm:swarm --sessions 4 --subagents 3 --budget 3 port the CLI commands to the new arg parser
 /swarm:swarm --dry-run split the monolith's billing module into its own package
@@ -125,17 +132,26 @@ Defaults live in `~/.claude/swarm.json` (yours) and `.claude/swarm.json`
 [`swarm.example.json`](swarm.example.json) and the full reference in
 [`skills/swarm/references/config.md`](skills/swarm/references/config.md).
 
+By default everything is `auto`: just type `/swarm <task>`. The coordinator
+looks at how the job splits and picks the number of sessions (one per lane)
+and drones per session (the slices in the biggest lane) itself, never more
+than `max_sessions` (8) and `max_subagents` (8), and it tells you its pick at
+the launch gate. A small job gets 1-2 sessions, not 8. Lower the two maxima
+in your `swarm.json` to make runs cheaper.
+
+Presets pin the counts instead:
+
 | Preset | sessions | drones per session | budget per session (cli) | drone model |
 |---|---|---|---|---|
 | `lurk` | 2 | 1 | $2 | `sonnet` |
-| `chat` (default) | 3 | 2 | $5 | same as session |
+| `chat` | 3 | 2 | $5 | same as session |
 | `swarm` | 6 | 4 | $15 | same as session |
 
 | Flag | Meaning |
 |---|---|
-| `--preset lurk\|chat\|swarm` | Start from a preset. |
-| `--sessions N` | Parallel sessions (lanes). |
-| `--subagents M` | Drones each session may run at once; `0` = none. |
+| `--preset lurk\|chat\|swarm` | Pin the counts to a preset. |
+| `--sessions N\|auto` | Parallel sessions (lanes); default `auto`. |
+| `--subagents M\|auto` | Drones each session may run at once; default `auto`; `0` = none. |
 | `--budget USD` | Cap per session (`--max-budget-usd`), cli engine only; `none` removes it. |
 | `--engine auto\|desktop\|cli` | How sessions start (see above). |
 | `--model X` / `--subagent-model Y` | Models for sessions / drones. |
