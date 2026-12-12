@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 - 2026-12-12
+
+- Markdown only: the helper script is gone. The coordinator now runs the
+  `git` and `claude` commands itself, following new references for a run's
+  files, the two engines, and merging and cleanup.
+- cli engine: every session is its own background task, so the coordinator
+  is notified as each one ends; it commits what a session left uncommitted.
+- A run's state is in `run.json`.
+- The preflight no longer looks at API key environment variables; the CLI's
+  own `auth status` decides whether it is logged in.
+
 ## 0.1.0 - 2026-12-12
 
 First release.

@@ -186,18 +186,24 @@ are told to commit their work before they report.
 
 ## Files
 
+The plugin is Markdown only: no scripts. The coordinator runs the `git` and
+`claude` commands itself, following the references.
+
 ```
-.claude-plugin/plugin.json             plugin manifest
-.claude-plugin/marketplace.json        makes this repo installable as a marketplace
-skills/swarm/SKILL.md                  the /swarm coordinator
-skills/swarm/references/session-rules.md   rules every session gets
-skills/swarm/references/config.md      settings reference
-skills/swarm/scripts/swarm.sh          worktrees, launch, status, stop, merge, clean
+.claude-plugin/plugin.json                   plugin manifest
+.claude-plugin/marketplace.json              makes this repo installable as a marketplace
+skills/swarm/SKILL.md                        the /swarm coordinator
+skills/swarm/references/run-files.md         a run's files, and how a session's brief is built
+skills/swarm/references/session-rules.md     rules every session gets
+skills/swarm/references/cli-engine.md        starting sessions as `claude -p` processes
+skills/swarm/references/desktop-engine.md    starting sessions in Claude Desktop
+skills/swarm/references/merge-and-clean.md   merging the lanes, cleaning up
+skills/swarm/references/config.md            settings reference
 ```
 
 A run keeps its state in `.swarm/runs/<run>/` inside your repository (kept
-out of git through `.git/info/exclude`): the plan, every lane's task, the
-sessions' prompts, reports (`result.json`) and logs, and the worktrees.
+out of git through `.git/info/exclude`): `run.json`, the plan, every lane's
+task and brief, the sessions' reports and logs, and the worktrees.
 
 ## Name
 
