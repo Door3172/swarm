@@ -1,0 +1,19 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "swarm",
+  "description": "The /swarm plugin for Claude Code.",
+  "owner": {
+    "name": "Door3172",
+    "url": "https://github.com/Door3172"
+  },
+  "plugins": [
+    {
+      "name": "swarm",
+      "source": "./",
+      "description": "Swarm a big job: split it across parallel Claude Code sessions, each in its own git worktree with its own subagents, then verify and merge the results.",
+      "version": "0.1.0",
+      "category": "productivity",
+      "homepage": "https://github.com/Door3172/swarm"
+    }
+  ]
+}

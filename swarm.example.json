@@ -1,0 +1,11 @@
+{
+  "preset": "chat",
+  "subagents": 3,
+  "subagent_model": "sonnet",
+  "budget_usd": 4,
+  "permission_mode": "acceptEdits",
+  "allowed_tools": ["Bash(npm test *)", "Bash(npm run lint *)"],
+  "confirm": true,
+  "max_sessions": 4,
+  "max_subagents": 4
+}

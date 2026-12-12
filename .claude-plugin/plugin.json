@@ -1,0 +1,13 @@
+{
+  "name": "swarm",
+  "version": "0.1.0",
+  "description": "Swarm a big job: split it across parallel Claude Code sessions, each in its own git worktree with its own subagents, then verify and merge the results. Session and subagent counts fit your budget.",
+  "author": {
+    "name": "Door3172",
+    "url": "https://github.com/Door3172"
+  },
+  "homepage": "https://github.com/Door3172/swarm",
+  "repository": "https://github.com/Door3172/swarm",
+  "license": "MIT",
+  "keywords": ["multi-agent", "parallel", "subagents", "worktree", "orchestration", "swarm"]
+}
