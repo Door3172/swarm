@@ -1,20 +1,33 @@
 #!/usr/bin/env bash
 # swarm.sh - launcher and bookkeeping for /swarm runs.
 #
-# A run fans one job out to N headless Claude Code sessions. Every session
-# works in its own git worktree on its own branch, and may use up to M
-# subagents ("drones") of its own. This script does the mechanical parts:
-# worktrees, launching, waiting, status, stopping, merging and cleanup.
-# The planning and judging is done by the session that runs /swarm.
+# A run fans one job out to N Claude Code sessions. Every session works in
+# its own git worktree on its own branch, and may use up to M subagents
+# ("drones") of its own. This script does the mechanical parts: worktrees,
+# launching, waiting, status, stopping, merging and cleanup. The planning and
+# judging is done by the session that runs /swarm (the coordinator).
+#
+# Two engines:
+#   cli      this script starts each session as a headless `claude -p`
+#            process (needs a logged-in claude CLI; supports a spending cap)
+#   desktop  the coordinator starts each session through the Claude Desktop
+#            app; this script only renders the briefs and keeps the records
 #
 # Usage: swarm.sh <command> [args]
-#   doctor                      check git, the claude CLI and its login
+#   doctor [--engine E]         check git (and for cli: the claude CLI and
+#                               its login)
 #   init [options]              create a run; prints the run directory
-#   launch <run> [--detach]     start every session; waits for all of them
-#                               unless --detach
+#   brief <run> <k>             print session k's full brief (rules + task)
+#   register <run> <k> [--session-id ID] [--branch B] [--worktree W]
+#                      [--state S]
+#                               record what the coordinator learned about a
+#                               session it started (desktop engine)
+#   launch <run> [--detach] [--only 1,3]
+#                               cli engine: start the sessions; waits for all
+#                               of them unless --detach
 #   status [run]                one line per session (latest run by default)
 #   list                        list runs in this repo
-#   stop <run>                  stop the sessions of a run that still run
+#   stop <run>                  cli engine: stop the sessions still running
 #   merge <run> [--continue]    merge every session branch into
 #                               swarm/<run-id>/merged in its own worktree
 #   clean <run> [--delete-branches] [--purge]
@@ -22,8 +35,9 @@
 #                               and the run's logs)
 #
 # init options:
-#   --sessions N  --subagents M  --model X  --subagent-model Y  --effort E
-#   --budget USD  --permission-mode P  --allowed-tools "A,B,C"  --task-slug S
+#   --engine cli|desktop  --sessions N  --subagents M  --model X
+#   --subagent-model Y  --effort E  --budget USD  --permission-mode P
+#   --allowed-tools "A,B,C"  --task-slug S
 #
 # <run> is a run id (e.g. 20261212-153000-auth-refactor) or a path to the
 # run directory.
@@ -124,6 +138,8 @@ json_num() { # file key -> first numeric value of "key":
 
 session_state() { # session dir
   local s="$1"
+  # Desktop sessions: the coordinator records the state it saw in the app.
+  if [ -f "$s/state" ]; then cat "$s/state"; return; fi
   if [ -f "$s/stopped" ]; then echo stopped; return; fi
   if [ ! -f "$s/pid" ]; then echo pending; return; fi
   if [ ! -f "$s/exit_code" ]; then
@@ -138,7 +154,15 @@ session_state() { # session dir
 # ------------------------------------------------------------------ doctor --
 
 cmd_doctor() {
-  local ok=1 bin ver
+  local ok=1 bin ver engine=cli
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --engine) engine="$2"; shift 2 ;;
+      *) die "doctor: unknown option $1" ;;
+    esac
+  done
+  case "$engine" in cli|desktop) ;; *) die "--engine must be cli or desktop" ;; esac
+  echo "engine:       $engine"
   if git rev-parse --show-toplevel >/dev/null 2>&1; then
     echo "git repo:     $(repo_root)"
     if ! git rev-parse --verify -q HEAD >/dev/null; then
@@ -148,7 +172,9 @@ cmd_doctor() {
     echo "git repo:     NOT a git repository (swarm needs git worktrees)"; ok=0
   fi
 
-  if bin=$(claude_bin); then
+  if [ "$engine" = desktop ]; then
+    echo "claude CLI:   not needed (the app starts the sessions)"
+  elif bin=$(claude_bin); then
     ver=$("$bin" --version 2>/dev/null | head -n1)
     echo "claude CLI:   $bin ($ver)"
     local auth
@@ -162,6 +188,10 @@ cmd_doctor() {
       echo "              outside this app, so the CLI needs its own login. Run once"
       echo "              in a terminal:"
       echo "                \"$bin\" auth login"
+      if [ "${CLAUDE_CODE_ENTRYPOINT:-}" = claude-desktop ]; then
+        echo "              Or, inside Claude Desktop, use the desktop engine,"
+        echo "              which needs no CLI login."
+      fi
       ok=0
     fi
   else
@@ -184,9 +214,10 @@ cmd_doctor() {
 
 cmd_init() {
   local sessions=3 subagents=2 model="" sub_model="" effort="" budget=""
-  local perm="acceptEdits" tools="" slug=""
+  local perm="acceptEdits" tools="" slug="" engine="cli"
   while [ $# -gt 0 ]; do
     case "$1" in
+      --engine)          engine="$2"; shift 2 ;;
       --sessions)        sessions="$2"; shift 2 ;;
       --subagents)       subagents="$2"; shift 2 ;;
       --model)           model="$2"; shift 2 ;;
@@ -202,8 +233,12 @@ cmd_init() {
   case "$sessions"  in ''|*[!0-9]*) die "--sessions must be a whole number" ;; esac
   case "$subagents" in ''|*[!0-9]*) die "--subagents must be a whole number" ;; esac
   [ "$sessions" -ge 1 ] || die "--sessions must be at least 1"
+  case "$engine" in cli|desktop) ;; *) die "--engine must be cli or desktop" ;; esac
   [ "$perm" = "bypassPermissions" ] && \
     warn "bypassPermissions lets every session run any command unasked"
+  if [ "$engine" = desktop ] && [ -n "$budget" ]; then
+    warn "the desktop engine has no spending cap: --budget is recorded but not enforced"
+  fi
 
   local root base id dir exclude
   root=$(repo_root)
@@ -221,6 +256,7 @@ cmd_init() {
 
   {
     echo "RUN_ID=$id"
+    echo "ENGINE=$engine"
     echo "CREATED=$(now)"
     echo "BASE_SHA=$base"
     echo "BASE_BRANCH=$(git rev-parse --abbrev-ref HEAD)"
@@ -238,18 +274,76 @@ cmd_init() {
 
 # ------------------------------------------------------------------ launch --
 
-render_rules() { # run k n subagents branch -> stdout
-  local run="$1" k="$2" n="$3" m="$4" branch="$5" keep
+# The rules template has blocks that apply only to some runs:
+#   <!-- if:TAG -->  ...  <!-- /if -->     (one line each, not nested)
+# Tags: cli, desktop, drones, nodrones, cli-drones, desktop-drones.
+render_rules() { # run_dir k -> stdout
+  local dir="$1" k="$2" env="$1/run.env"
+  local run n m engine sub_model branch tags drone_model=""
   [ -f "$RULES_TEMPLATE" ] || die "missing $RULES_TEMPLATE"
-  if [ "$m" -gt 0 ]; then keep=on; else keep=off; fi
-  awk -v keep="$keep" '
-    /<!-- drones:on -->/  { inblk="on";  next }
-    /<!-- drones:off -->/ { inblk="off"; next }
-    /<!-- \/drones -->/   { inblk="";    next }
-    inblk == "" || inblk == keep { print }
+  run=$(env_get "$env" RUN_ID)
+  n=$(env_get "$env" SESSIONS)
+  m=$(env_get "$env" SUBAGENTS)
+  engine=$(env_get "$env" ENGINE); engine=${engine:-cli}
+  sub_model=$(env_get "$env" SUBAGENT_MODEL)
+  branch="swarm/$run/s$k"
+  if [ "$m" -gt 0 ]; then
+    tags=" $engine drones $engine-drones "
+  else
+    tags=" $engine nodrones "
+  fi
+  if [ -n "$sub_model" ] && [ "$sub_model" != inherit ]; then
+    drone_model=", with \`model: \"$sub_model\"\`"
+  fi
+  awk -v tags="$tags" '
+    /^<!-- if:[a-z-]+ -->$/ {
+      t = $0; sub(/^<!-- if:/, "", t); sub(/ -->$/, "", t)
+      inblk = 1; keep = index(tags, " " t " ") > 0; next
+    }
+    /^<!-- \/if -->$/ { inblk = 0; next }
+    !inblk || keep { print }
   ' "$RULES_TEMPLATE" | sed \
     -e "s|{{RUN_ID}}|$run|g" -e "s|{{K}}|$k|g" -e "s|{{N}}|$n|g" \
-    -e "s|{{SUBAGENTS}}|$m|g" -e "s|{{BRANCH}}|$branch|g"
+    -e "s|{{SUBAGENTS}}|$m|g" -e "s|{{BRANCH}}|$branch|g" \
+    -e "s|{{DRONE_MODEL}}|$drone_model|g"
+}
+
+# The full brief a desktop session gets as its first message.
+cmd_brief() {
+  local dir k s
+  dir=$(resolve_run "${1:-}"); k="${2:-}"
+  s="$dir/sessions/$k"
+  [ -n "$k" ] && [ -d "$s" ] || die "brief: no session $k in this run"
+  [ -s "$s/task.md" ] || die "session $k has no task.md yet"
+  {
+    render_rules "$dir" "$k"
+    printf '\n---\n\n# Your workstream (session %s of %s)\n\n' "$k" "$(env_get "$dir/run.env" SESSIONS)"
+    cat "$s/task.md"
+  } > "$s/prompt.md"
+  cat "$s/prompt.md"
+}
+
+cmd_register() {
+  local dir k s
+  dir=$(resolve_run "${1:-}"); k="${2:-}"; shift 2 2>/dev/null || die "register: need <run> <k>"
+  s="$dir/sessions/$k"
+  [ -d "$s" ] || die "register: no session $k in this run"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --session-id) printf '%s\n' "$2" > "$s/session_id"; shift 2 ;;
+      --branch)     printf '%s\n' "$2" > "$s/branch"; shift 2 ;;
+      --worktree)   printf '%s\n' "$2" > "$s/worktree"; shift 2 ;;
+      --state)
+        case "$2" in
+          started|done|partial|blocked|failed|stopped) printf '%s\n' "$2" > "$s/state" ;;
+          *) die "--state must be started, done, partial, blocked, failed or stopped" ;;
+        esac
+        shift 2 ;;
+      *) die "register: unknown option $1" ;;
+    esac
+  done
+  [ -f "$s/started_at" ] || date '+%Y-%m-%d %H:%M:%S' > "$s/started_at"
+  echo "session $k: recorded"
 }
 
 agents_json() { # subagent model -> stdout
@@ -292,7 +386,7 @@ start_session() { # run_dir k
   printf '%s\n' "$wt" > "$s/worktree"
   printf '%s\n' "$sid" > "$s/session_id"
 
-  render_rules "$run" "$k" "$n" "$m" "$branch" > "$s/rules.md"
+  render_rules "$dir" "$k" > "$s/rules.md"
   agents_json "$(env_get "$env" SUBAGENT_MODEL)" > "$s/agents.json"
   {
     printf '# Swarm run %s - session %s of %s\n\n' "$run" "$k" "$n"
@@ -346,6 +440,9 @@ cmd_launch() {
     esac
   done
   dir=$(resolve_run "$dir")
+  if [ "$(env_get "$dir/run.env" ENGINE)" = desktop ]; then
+    die "this run uses the desktop engine: the coordinator starts its sessions through the app"
+  fi
   claude_bin >/dev/null || die "claude CLI not found (see: swarm.sh doctor)"
   cd "$(repo_root)" || exit 1
 
@@ -402,8 +499,12 @@ cmd_status() {
     printf '%-4s %-8s %-9s %-8s %-7s %-28s %s\n' \
       "$k" "$state" "$cost" "${spawned:--}" "$commits" "$stat" "$sid"
   done
-  printf 'total cost so far: $%.2f\n' "$total"
-  printf 'open a session:    claude --resume <session id>   (from its worktree)\n'
+  if [ "$(env_get "$env" ENGINE)" = desktop ]; then
+    printf 'desktop engine: the sessions are in the app sidebar; cost is not tracked here\n'
+  else
+    printf 'total cost so far: $%.2f\n' "$total"
+    printf 'open a session:    claude --resume <session id>   (from its worktree)\n'
+  fi
 }
 
 cmd_list() {
@@ -422,6 +523,13 @@ cmd_list() {
 cmd_stop() {
   local dir; dir=$(resolve_run "${1:-}")
   local k s pid
+  if [ "$(env_get "$dir/run.env" ENGINE)" = desktop ]; then
+    echo "desktop run: stop its sessions in the app. Their ids:"
+    for k in $(session_ids "$dir"); do
+      printf '  session %s: %s\n' "$k" "$(cat "$dir/sessions/$k/session_id" 2>/dev/null || echo 'not started')"
+    done
+    return 0
+  fi
   for k in $(session_ids "$dir"); do
     s="$dir/sessions/$k"
     [ -f "$s/pid" ] || continue
@@ -549,12 +657,14 @@ cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   doctor) cmd_doctor "$@" ;;
   init)   cmd_init "$@" ;;
+  brief)  cmd_brief "$@" ;;
+  register) cmd_register "$@" ;;
   launch) cmd_launch "$@" ;;
   status) cmd_status "$@" ;;
   list)   cmd_list "$@" ;;
   stop)   cmd_stop "$@" ;;
   merge)  cmd_merge "$@" ;;
   clean)  cmd_clean "$@" ;;
-  ""|-h|--help|help) sed -n '2,32p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
+  ""|-h|--help|help) sed -n '2,49p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command: $cmd (try --help)" ;;
 esac

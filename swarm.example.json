@@ -1,5 +1,6 @@
 {
   "preset": "chat",
+  "engine": "auto",
   "subagents": 3,
   "subagent_model": "sonnet",
   "budget_usd": 4,

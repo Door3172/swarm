@@ -14,9 +14,10 @@ A `preset` key in a file is expanded first; the file's other keys override it.
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `preset` | `lurk` \| `chat` \| `swarm` | `chat` | Starting point for the keys below. |
+| `engine` | `auto` \| `desktop` \| `cli` | `auto` | How sessions start. `desktop`: as sessions in the Claude Desktop app (sidebar, the app's login, **no spending cap**). `cli`: as headless `claude -p` processes (needs a logged-in CLI, honors `budget_usd`). `auto`: `desktop` when the app's start-session tool is available, else `cli`. |
 | `sessions` | integer >= 1 | preset | Parallel sessions (lanes). The coordinator may use fewer when the job does not split that far. |
 | `subagents` | integer >= 0 | preset | Subagents (drones) each session may run at the same time. `0` = sessions work alone. |
-| `budget_usd` | number or `null` | preset | Spending cap **per session**, passed as `--max-budget-usd`. Worst case for a run is `sessions x budget_usd`. `null` = no cap. |
+| `budget_usd` | number or `null` | preset | Spending cap **per session**, passed as `--max-budget-usd`. Worst case for a run is `sessions x budget_usd`. `null` = no cap. **cli engine only**: the desktop engine cannot cap spending. |
 | `session_model` | string or `null` | `null` | Model for the sessions (`opus`, `sonnet`, a full model id...). `null` = your CLI default. |
 | `subagent_model` | string or `null` | preset | Model for the drones. `null` or `inherit` = same as the session. A cheaper drone model is the easiest way to save. |
 | `effort` | `low` ... `max` or `null` | `null` | Effort level for the sessions. |
@@ -54,7 +55,9 @@ Every session is a full Claude Code session, and every drone is a full
 subagent. A run with 3 sessions x 2 drones can have up to 9 model contexts
 working at the same time. Ways to keep it cheap:
 
+- in Claude Desktop, the counts are your only limit: there is no per-session
+  cap, and the usage counts against your plan;
 - start with `--preset lurk` and raise it only when lanes run out of time;
 - set `subagent_model` to a cheaper model;
-- keep `budget_usd` set: a session that hits it stops and reports;
+- in the CLI, keep `budget_usd` set: a session that hits it stops and reports;
 - use `--dry-run` to see the plan before anything runs.

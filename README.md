@@ -12,8 +12,8 @@ touched without your yes.
 ```
 you ─ /swarm <task>
         │  plan: split the job into N lanes that do not overlap
-        ├── session 1 (worktree, branch swarm/<run>/s1) ── up to M drones
-        ├── session 2 (worktree, branch swarm/<run>/s2) ── up to M drones
+        ├── session 1 (own worktree and branch) ── up to M drones
+        ├── session 2 (own worktree and branch) ── up to M drones
         └── session N ...
         │  verify every lane, merge into swarm/<run>/merged, test
         └─ report back
@@ -24,27 +24,50 @@ not everyone has a streamer's budget.
 
 ## Install
 
-In Claude Code:
+**As a personal skill (gives you the bare `/swarm`, works in the CLI and in
+Claude Desktop):** copy the `skills/swarm` folder of this repository to
+`~/.claude/skills/swarm`.
+
+**As a plugin**, in the Claude Code CLI:
 
 ```
 /plugin marketplace add Door3172/swarm
 /plugin install swarm@swarm
 ```
 
-Restart Claude Code. The command is namespaced by the plugin, so it shows up
-as `/swarm:swarm`.
+or from any terminal:
 
-Want the bare `/swarm`? Install it as a personal skill instead: copy the
-`skills/swarm` folder of this repository to `~/.claude/skills/swarm`.
+```
+claude plugin marketplace add Door3172/swarm
+claude plugin install swarm@swarm
+```
+
+Restart Claude Code. A plugin's command is namespaced, so it shows up as
+`/swarm:swarm`.
+
+## Two engines: Desktop and CLI
+
+| | Claude Desktop (`desktop`) | Terminal CLI (`cli`) |
+|---|---|---|
+| Sessions are | sessions in the app's sidebar | headless `claude -p` processes |
+| You can | open, watch, talk to and stop each one | `claude --resume <id>` afterwards |
+| Login | the app's own | the CLI needs its own login (`claude auth login`) |
+| Spending cap per session | **none** | `--budget` / `budget_usd` |
+
+`/swarm` picks `desktop` when it runs inside Claude Desktop's Code tab and
+`cli` everywhere else; `--engine` overrides it.
+
+**Desktop has no spending cap.** Only the number of sessions and drones
+limits a run, and the usage counts against your plan. Start with
+`--preset lurk`.
 
 ## Requirements
 
 - **git**, and a repository with at least one commit: lanes are git worktrees.
 - **bash**: macOS and Linux have it; on Windows it comes with Git for Windows.
-- **The `claude` CLI, logged in.** Sessions run as separate `claude -p`
-  processes. If you use Claude Code inside the desktop app, the CLI has no
-  login of its own yet: run `claude auth login` once in a terminal.
-  `/swarm doctor` checks all of this and prints the exact command.
+- **cli engine only: the `claude` CLI, logged in.** Sessions run as separate
+  `claude -p` processes with their own login. `/swarm doctor` checks this and
+  prints the exact command.
 
 ## Use
 
@@ -67,9 +90,13 @@ Then:
 | `/swarm:swarm list` | Lists the runs in this repository. |
 | `/swarm:swarm doctor` | Checks git, the CLI and its login. |
 
-Every session is a normal Claude Code conversation. To look inside one, go
-to its worktree (`.swarm/runs/<run>/wt/s<k>`) and run
-`claude --resume <session id>`; `status` lists the ids.
+Every session is a normal Claude Code conversation. In Claude Desktop they
+are in the sidebar. With the CLI engine, go to a session's worktree
+(`.swarm/runs/<run>/wt/s<k>`) and run `claude --resume <session id>`;
+`status` lists the ids.
+
+(The examples use the plugin's `/swarm:swarm`; with the personal-skill
+install it is just `/swarm`.)
 
 ## What a run does
 
@@ -77,11 +104,12 @@ to its worktree (`.swarm/runs/<run>/wt/s<k>`) and run
    splits the task into lanes that never edit the same file. Where lanes
    meet, it writes the contract (types, APIs, file formats) into every lane
    that needs it.
-2. **Gate.** It shows you the lanes, the settings and the worst-case cost,
-   and waits for your go.
-3. **Launch.** One headless session per lane, each in its own worktree. Each
-   session gets lane rules (stay in your lane, use at most M drones at a
-   time, never push) and splits its lane across its drones.
+2. **Gate.** It shows you the lanes, the settings and the cost limit (or
+   that there is none), and waits for your go.
+3. **Launch.** One session per lane, each in its own worktree: a sidebar
+   session in Claude Desktop, a headless process with the CLI. Each session
+   gets lane rules (stay in your lane, use at most M drones at a time, never
+   push) and splits its lane across its drones.
 4. **Verify.** It reads every session's report and checks it against the
    branch: a lane that says "done" with no diff is not done.
 5. **Merge.** Everything goes into `swarm/<run>/merged`, in its own worktree.
@@ -97,7 +125,7 @@ Defaults live in `~/.claude/swarm.json` (yours) and `.claude/swarm.json`
 [`swarm.example.json`](swarm.example.json) and the full reference in
 [`skills/swarm/references/config.md`](skills/swarm/references/config.md).
 
-| Preset | sessions | drones per session | budget per session | drone model |
+| Preset | sessions | drones per session | budget per session (cli) | drone model |
 |---|---|---|---|---|
 | `lurk` | 2 | 1 | $2 | `sonnet` |
 | `chat` (default) | 3 | 2 | $5 | same as session |
@@ -108,7 +136,8 @@ Defaults live in `~/.claude/swarm.json` (yours) and `.claude/swarm.json`
 | `--preset lurk\|chat\|swarm` | Start from a preset. |
 | `--sessions N` | Parallel sessions (lanes). |
 | `--subagents M` | Drones each session may run at once; `0` = none. |
-| `--budget USD` | Cap per session (`--max-budget-usd`); `none` removes it. |
+| `--budget USD` | Cap per session (`--max-budget-usd`), cli engine only; `none` removes it. |
+| `--engine auto\|desktop\|cli` | How sessions start (see above). |
 | `--model X` / `--subagent-model Y` | Models for sessions / drones. |
 | `--effort E` | Effort level for sessions. |
 | `--permission-mode P` | Permission mode for sessions (default `acceptEdits`). |
@@ -118,18 +147,24 @@ Defaults live in `~/.claude/swarm.json` (yours) and `.claude/swarm.json`
 ### Cost
 
 Every session and every drone is a full model context: 3 sessions x 2 drones
-is up to 9 at once. Keep `budget_usd` set (worst case per run is
-`sessions x budget_usd`), use a cheaper `subagent_model`, and start small.
+is up to 9 at once. With the CLI, keep `budget_usd` set (worst case per run
+is `sessions x budget_usd`). In Claude Desktop there is no cap, so keep the
+counts low. Either way, a cheaper `subagent_model` helps, and so does
+starting small.
 
 ### Permissions
 
-Sessions run unattended, so anything that would need a permission prompt is
-denied. The default `acceptEdits` lets them edit files but not run commands.
-To let them run your tests, add rules such as `"Bash(npm test *)"` to
-`allowed_tools`, or use `auto` mode if your account has it.
+CLI sessions run unattended, so anything that would need a permission prompt
+is denied. The default `acceptEdits` lets them edit files but not run
+commands. To let them run your tests, add rules such as `"Bash(npm test *)"`
+to `allowed_tools`, or use `auto` mode if your account has it.
 `bypassPermissions` lets them run anything: use it only in a throwaway
-sandbox. Whatever a session leaves uncommitted is committed to its branch
-when it exits, so no work is lost.
+sandbox. Whatever a CLI session leaves uncommitted is committed to its
+branch when it exits, so no work is lost.
+
+Desktop sessions start in the permission mode you set (never higher than the
+coordinator's), and their permission prompts come to you in the app. They
+are told to commit their work before they report.
 
 ## Files
 
