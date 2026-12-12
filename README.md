@@ -1,3 +1,5 @@
+<p align="center"><img src=".claude-plugin/icon.png" width="128" alt="swarm icon"></p>
+
 # swarm
 
 **`/swarm` for Claude Code: throw a whole swarm at one job.**
